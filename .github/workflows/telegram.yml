@@ -1,13 +1,14 @@
 # Reads the wholesalers' Telegram channels and sends new posts to the site.
-# Telegram is filtered in Iran, so this runs on GitHub's servers (free minutes) instead of the
-# Iranian host. Runs every 10 minutes in the daytime and always reads the channels (a public
-# repo, so Actions minutes are free).
-# Needs two repository secrets: APP_URL (the site address) and FETCHER_TOKEN (same as on the site).
+# Telegram is filtered in Iran, so this runs on GitHub's servers. This repository is public so
+# Actions minutes are free; it holds only the reader script, no site code and no keys.
+# Secrets: APP_URL (https://toptel24.com), FETCHER_TOKEN (same as on the site), and for reading
+# with a Telegram account (full-size photos, Excel/PDF): TG_API_ID, TG_API_HASH, TG_SESSION
+# (set by backend/fetcher/telegram_login.py in the main repository).
 name: Telegram channels
 
 on:
   schedule:
-    - cron: "*/10 4-16 * * *"      # every 10 minutes from 07:30 to 20:30 Tehran time
+    - cron: "*/10 4-19 * * *"      # every 10 minutes from 07:30 to 23:30 Tehran time (GitHub may start late)
   workflow_dispatch:                # "Run workflow" button: check now
 
 jobs:
@@ -23,6 +24,10 @@ jobs:
         env:
           APP_URL: ${{ secrets.APP_URL }}
           FETCHER_TOKEN: ${{ secrets.FETCHER_TOKEN }}
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          TG_SESSION: ${{ secrets.TG_SESSION }}
         run: |
           if [ -z "$APP_URL" ] || [ -z "$FETCHER_TOKEN" ]; then echo "APP_URL / FETCHER_TOKEN not set yet"; exit 0; fi
+          if [ -n "$TG_SESSION" ]; then pip install --quiet telethon==1.36.0; fi
           python telegram_fetch.py --force   # every run reads the channels; the site's check times are not used

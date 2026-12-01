@@ -2,11 +2,16 @@
 
 Telegram is filtered in Iran, so this small script runs somewhere outside the filter (a GitHub
 Actions schedule, or any PC with a VPN) and the site, on its Iranian server, does the rest.
-It uses Telegram's public channel preview (https://t.me/s/<channel>): no account, no API key.
-Only the Python standard library is needed.
+Two ways to read a channel:
+- with a Telegram account (TG_API_ID, TG_API_HASH and TG_SESSION set; needs `pip install telethon`):
+  the original full-size photos, and Excel/PDF files too. Use this: the public preview only has
+  800-pixel copies of photos, too small to read a long price list well.
+- without an account: Telegram's public channel preview (https://t.me/s/<channel>), standard
+  library only. Used when no account is set up.
 
     APP_URL=https://toptel24.example FETCHER_TOKEN=... python telegram_fetch.py [--force]
 """
+import asyncio
 import html
 import json
 import os
@@ -18,6 +23,8 @@ import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
 
+LIST_EXT = (".xlsx", ".xlsm", ".xls", ".pdf")
+MAX_FILE = 20 * 1024 * 1024     # bigger files are not price lists
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"
 FIRST_RUN_HOURS = 24           # a channel seen for the first time: only its posts from the last day
 
@@ -75,15 +82,60 @@ def download(url, proxy=None):
     return _get(url, proxy, timeout=60)
 
 
+# ---------------------------------------------------------------- with a Telegram account
+def _channel_name(channel):
+    return channel.strip().lstrip("@").removeprefix("https://t.me/").removeprefix("s/").strip("/")
+
+
+async def _account_posts(client, channel, last_post_id=0, now=None):
+    """Like new_posts, but each photo or list file comes with its bytes: [{.., files: [(name, bytes)]}]."""
+    since = None if last_post_id else (now or datetime.now(timezone.utc)) - timedelta(hours=FIRST_RUN_HOURS)
+    posts = []
+    async for m in client.iter_messages(_channel_name(channel), min_id=last_post_id or 0, limit=100):
+        if since and m.date < since:
+            break
+        files, docs = [], []
+        if m.photo:
+            files.append(("0.jpg", await client.download_media(m, file=bytes)))
+        elif m.document:
+            name = (m.file.name or "") if m.file else ""
+            docs.append(name)
+            if name.lower().endswith(LIST_EXT) and (m.file.size or 0) <= MAX_FILE:
+                files.append((name, await client.download_media(m, file=bytes)))
+        posts.append({"id": m.id, "date": m.date.isoformat(), "text": m.message or "", "files": files,
+                      "documents": docs})
+    return sorted(posts, key=lambda p: p["id"])
+
+
+def account_reader():
+    """A function(channel, last_post_id) -> posts using the Telegram account, or None if not set up."""
+    api_id, api_hash, session = (os.environ.get(k) for k in ("TG_API_ID", "TG_API_HASH", "TG_SESSION"))
+    if not (api_id and api_hash and session):
+        return None
+    from telethon import TelegramClient
+    from telethon.sessions import StringSession
+
+    loop = asyncio.new_event_loop()
+    client = TelegramClient(StringSession(session), int(api_id), api_hash, loop=loop)
+    loop.run_until_complete(client.connect())
+    if not loop.run_until_complete(client.is_user_authorized()):
+        raise SystemExit("TG_SESSION is not logged in: run telegram_login.py again")
+
+    def read(channel, last_post_id=0):
+        return loop.run_until_complete(_account_posts(client, channel, last_post_id))
+    return read
+
+
 # ---------------------------------------------------------------- sending to the site
 def _multipart(fields, files):
     boundary = uuid.uuid4().hex
     out = []
     for k, v in fields.items():
         out.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
-    for i, data in enumerate(files):
-        out.append(f'--{boundary}\r\nContent-Disposition: form-data; name="images"; filename="{i}.jpg"\r\n'
-                   f'Content-Type: image/jpeg\r\n\r\n'.encode() + data + b"\r\n")
+    for name, data in files:
+        name = re.sub(r'[\r\n"]', "_", name)
+        out.append(f'--{boundary}\r\nContent-Disposition: form-data; name="images"; filename="{name}"\r\n'
+                   f'Content-Type: application/octet-stream\r\n\r\n'.encode() + data + b"\r\n")
     out.append(f"--{boundary}--\r\n".encode())
     return b"".join(out), f"multipart/form-data; boundary={boundary}"
 
@@ -104,19 +156,25 @@ def main(argv):
     if not todo.get("due"):
         print("not time for a check yet")
         return 0
+    read = account_reader()
+    print("reading with the Telegram account (full-size photos)" if read else "reading the public preview (no account)")
     failed = 0
     for ch in todo["channels"]:
         try:
-            posts = new_posts(ch["channel"], ch.get("last_post_id"), proxy)
+            if read:
+                posts = read(ch["channel"], ch.get("last_post_id"))
+            else:
+                posts = new_posts(ch["channel"], ch.get("last_post_id"), proxy)
+                for p in posts:
+                    p["files"] = [(f"{i}.jpg", download(u, proxy)) for i, u in enumerate(p["photos"])]
         except Exception as e:                     # one broken channel must not stop the others
             print(f"{ch['channel']}: could not read ({e})")
             failed += 1
             continue
         for p in posts:
             # text-only posts ("no sales today") are only reported so the site remembers it saw them
-            images = [download(u, proxy) for u in p["photos"]]
             body, ctype = _multipart({"wholesaler": ch["id"], "post_id": p["id"], "date": p["date"] or "",
-                                      "text": p["text"], "documents": "\n".join(p["documents"])}, images)
+                                      "text": p["text"], "documents": "\n".join(p["documents"])}, p["files"])
             r = _api(app_url, token, "/api/fetcher/posts", body, ctype)
             print(f"{ch['channel']}/{p['id']}: {r.get('result')}")
             time.sleep(1)
