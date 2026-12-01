@@ -126,6 +126,7 @@ def account_reader():
 
     def read(channel, last_post_id=0):
         return loop.run_until_complete(_account_posts(client, channel, last_post_id))
+    read.close = lambda: loop.run_until_complete(client.disconnect())   # else the exit prints loop errors
     return read
 
 
@@ -181,6 +182,8 @@ def main(argv):
             r = _api(app_url, token, "/api/fetcher/posts", body, ctype)
             print(f"{ch['channel']}/{p['id']}: {r.get('result')}")
             time.sleep(1)
+    if read and hasattr(read, "close"):
+        read.close()
     return 1 if failed and failed == len(todo["channels"]) else 0
 
 
