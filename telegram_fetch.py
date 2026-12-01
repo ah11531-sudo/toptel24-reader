@@ -120,6 +120,9 @@ def account_reader():
     loop.run_until_complete(client.connect())
     if not loop.run_until_complete(client.is_user_authorized()):
         raise SystemExit("TG_SESSION is not logged in: run telegram_login.py again")
+    # joined channels come with the dialog list, so reading them needs no username lookup
+    # (Telegram rate-limits lookups; ~100 runs a day would hit it)
+    loop.run_until_complete(client.get_dialogs())
 
     def read(channel, last_post_id=0):
         return loop.run_until_complete(_account_posts(client, channel, last_post_id))
