@@ -126,7 +126,7 @@ def account_reader():
 
     def read(channel, last_post_id=0):
         return loop.run_until_complete(_account_posts(client, channel, last_post_id))
-    read.close = lambda: loop.run_until_complete(client.disconnect())   # else the exit prints loop errors
+    read.close = client.disconnect   # outside a running loop Telethon finishes it itself; else the exit prints loop errors
     return read
 
 
