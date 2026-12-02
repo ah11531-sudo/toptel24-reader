@@ -23,7 +23,7 @@ import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
 
-LIST_EXT = (".xlsx", ".xlsm", ".xls", ".pdf")
+LIST_EXT = (".xlsx", ".xlsm", ".xls", ".pdf", ".jpg", ".jpeg", ".png", ".webp")   # pictures sent as files, too
 MAX_FILE = 20 * 1024 * 1024     # bigger files are not price lists
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"
 FIRST_RUN_HOURS = 24           # a channel seen for the first time: only its posts from the last day
