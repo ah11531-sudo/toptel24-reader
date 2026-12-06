@@ -31,3 +31,13 @@ jobs:
           if [ -z "$APP_URL" ] || [ -z "$FETCHER_TOKEN" ]; then echo "APP_URL / FETCHER_TOKEN not set yet"; exit 0; fi
           if [ -n "$TG_SESSION" ]; then pip install --quiet telethon==1.36.0; fi
           python telegram_fetch.py --force   # every run reads the channels; the site's check times are not used
+      # The wholesaler scout: visit the few public channel pages the site asks for, after the lists.
+      - name: Visit channels for the wholesaler scout
+        if: always()
+        continue-on-error: true
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          FETCHER_TOKEN: ${{ secrets.FETCHER_TOKEN }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$FETCHER_TOKEN" ]; then exit 0; fi
+          python channel_scout.py
